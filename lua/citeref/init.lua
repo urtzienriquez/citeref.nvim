@@ -91,35 +91,13 @@ function M.cite_latex()
   end
 end
 
---- A citation in the syntax of the buffer's filetype: LaTeX-like files (TeX, Rnoweb, jnoweb) get the
---- default LaTeX command at once (default_latex_format: no format to choose; <C-l> still cycles them
---- in the picker), the others a Markdown citation.
+--- A citation in the syntax of the buffer's filetype: in LaTeX-like files (TeX, Rnoweb, jnoweb), as
+--- cite_latex (the format asked for first; inside a \cite{...}, its keys added to it); else Markdown's.
 function M.cite()
-  local ft = vim.bo.filetype
-  if not parse.is_latex(ft) then
-    return M.cite_markdown()
+  if parse.is_latex(vim.bo.filetype) then
+    return M.cite_latex()
   end
-  if is_picker() then
-    local entries = parse.load_entries()
-    if #entries == 0 then
-      return
-    end
-    local LATEX_FORMATS = require("citeref.latex_formats")
-    local ctx = require("citeref.util").save_context()
-    local cite = LATEX_FORMATS.enclosing_cite(vim.api.nvim_get_current_line(), ctx.col, ctx.was_insert_mode)
-    if cite then -- (inside a \cite{...}: its keys added to it)
-      ctx.latex_append = true
-      return registry.call("pick_citation", "latex", entries, ctx, cite.cmd)
-    end
-    registry.call("pick_citation", "latex", entries, ctx, nil)
-  elseif insert_mode() then
-    registry.call("show", "citation", "latex")
-  else
-    vim.notify(
-      "citeref: normal-mode cite requires a picker backend (fzf, telescope, snacks, or minipick).",
-      vim.log.levels.WARN
-    )
-  end
+  return M.cite_markdown()
 end
 
 function M.cite_myst()
