@@ -13,3 +13,6 @@ vim.opt.rtp:append(plenary_path)
 
 -- Required so vim.filetype and other basics work in headless mode.
 vim.cmd("runtime! plugin/plenary.vim")
+
+-- sync's record of its last runs: not in your own state folder
+require("citeref.bibwrite").state_file = vim.fn.tempname()

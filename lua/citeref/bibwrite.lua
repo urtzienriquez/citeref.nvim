@@ -389,8 +389,46 @@ local function cached_bib(path)
   return entries or {}, extras
 end
 
--- out_path → { keys, sources, missing, nocite } of the last run
-local last = {}
+-- out_path → { keys, sources, out, missing, nocite } of the last run. Kept on disk too (M.state_file),
+-- for the first sync of a session (opening a document) to be skipped as well when nothing changed:
+-- else it reads the whole library again, which takes long for a big one (~40 ms for 3 MB)
+local last
+
+--- Where the last runs are kept between sessions (tests point it elsewhere).
+M.state_file = vim.fn.stdpath("state") .. "/citeref/bibsync.json"
+
+local function load_last()
+  if last then
+    return last
+  end
+  last = {}
+  local f = io.open(M.state_file, "r")
+  if f then
+    local ok, data = pcall(vim.json.decode, f:read("*a"))
+    f:close()
+    if ok and type(data) == "table" then
+      last = data
+    end
+  end
+  return last
+end
+
+local function save_last()
+  for out in pairs(last) do -- (files deleted since)
+    if not vim.uv.fs_stat(out) then
+      last[out] = nil
+    end
+  end
+  vim.fn.mkdir(vim.fn.fnamemodify(M.state_file, ":h"), "p")
+  local tmp = M.state_file .. ".tmp"
+  local f = io.open(tmp, "w")
+  if not f then
+    return
+  end
+  f:write(vim.json.encode(last))
+  f:close()
+  vim.uv.fs_rename(tmp, M.state_file)
+end
 
 local function default_dir()
   local name = vim.api.nvim_buf_get_name(0)
@@ -546,11 +584,13 @@ local function build(r, cited)
 end
 
 local function remember(r, cited, res)
-  last[r.out_path] = {
+  load_last()[r.out_path] = {
     keys = keys_sig(cited),
     sources = sources_sig(r),
+    out = file_sig(r.out_path), -- (edited or checked out since: built again)
     missing = table.concat(res.missing, ","),
   }
+  save_last()
 end
 
 --- Write a .bib file with only the entries cited in the documents of `dir`.
@@ -597,15 +637,16 @@ end
 --- Bring one citeref file up to date.
 ---@return (CiterefWriteBibResult|{ skipped: boolean })|nil
 local function sync_file(r, cited, nocite_all)
-  local prev = last[r.out_path]
+  local prev = load_last()[r.out_path]
   if nocite_all then
     if not (prev and prev.nocite) then
       vim.notify("citeref: \\nocite{*} or @* cites the whole library; not syncing " .. basename(r.out_path), vim.log.levels.WARN)
+      last[r.out_path] = { nocite = true }
+      save_last()
     end
-    last[r.out_path] = { nocite = true }
     return nil
   end
-  if prev and prev.keys == keys_sig(cited) and prev.sources == sources_sig(r) then
+  if prev and prev.keys == keys_sig(cited) and prev.sources == sources_sig(r) and prev.out == file_sig(r.out_path) then
     return { skipped = true }
   end
 

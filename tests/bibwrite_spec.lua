@@ -319,6 +319,39 @@ describe("sync", function()
     assert.equals(reads, bibwrite.stats.bib_reads)
   end)
 
+  -- a new session: the module loaded again, with the same record on disk
+  local function new_session()
+    local state = bibwrite.state_file
+    package.loaded["citeref.bibwrite"] = nil
+    local fresh = require("citeref.bibwrite")
+    fresh.state_file = state
+    return fresh
+  end
+
+  it("skips the first sync of a new session too when nothing changed (no library read)", function()
+    create()
+    local fresh = new_session()
+    assert.is_true(fresh.sync(buf).skipped)
+    assert.equals(0, fresh.stats.bib_reads)
+  end)
+
+  it("builds again in a new session when citations changed in between", function()
+    create()
+    write(dir .. "/appendix.tex", "\\cite{book2021}\n")
+    local res = new_session().sync(buf)
+    assert.is_true(res.changed)
+    assert.truthy(read(dir .. "/references.bib"):find("@book{book2021", 1, true))
+  end)
+
+  it("builds again when the file was changed by something else (e.g. a git checkout)", function()
+    create()
+    local path = dir .. "/references.bib"
+    write(path, read(path):gsub("\n$", "\n% edited\n"))
+    local res = bibwrite.sync(buf)
+    assert.is_false(res.skipped == true)
+    assert.is_nil(read(path):find("% edited", 1, true))
+  end)
+
   it("picks up an edited library entry", function()
     create()
     write(lib, (LIBRARY:gsub("A {Great} Paper", "A Corrected Title")))
