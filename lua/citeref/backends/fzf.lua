@@ -175,12 +175,7 @@ function M.pick_citation(format, entries, ctx, cmd)
 
     local text
     if format == "latex" and ctx.latex_append then
-      local added = util.append_to_latex_cite(ctx, keys)
-      if added then
-        vim.defer_fn(function()
-          vim.notify("citeref: added " .. added, vim.log.levels.INFO)
-        end, 100)
-      end
+      util.append_to_latex_cite(ctx, keys)
       return
     elseif format == "latex" then
       text = format_latex(keys, latex_fmt.cmd)
@@ -188,18 +183,12 @@ function M.pick_citation(format, entries, ctx, cmd)
       prompt_wrappers(function(prefix, suffix)
         local wrapped = MYST_FORMATS.format(keys, myst_fmt.cmd, prefix, suffix)
         util.insert_at_context(ctx, wrapped)
-        vim.defer_fn(function()
-          vim.notify("citeref: inserted " .. wrapped, vim.log.levels.INFO)
-        end, 100)
       end)
       return
     else
       text = parse.format_citation(keys)
     end
     util.insert_at_context(ctx, text)
-    vim.defer_fn(function()
-      vim.notify("citeref: inserted " .. text, vim.log.levels.INFO)
-    end, 100)
   end
 
   local on_create = nil
@@ -310,9 +299,6 @@ function M.replace(entries, info)
         end
         local e = lookup[selected[1]]
         if not e or e.key == info.key then
-          vim.defer_fn(function()
-            vim.notify("citeref: same citation selected – no change", vim.log.levels.INFO)
-          end, 100)
           return
         end
         local replacement
@@ -330,9 +316,7 @@ function M.replace(entries, info)
         local ok, err =
           pcall(vim.api.nvim_buf_set_text, buf, row - 1, s_col, row - 1, e_col, { replacement })
         vim.defer_fn(function()
-          if ok then
-            vim.notify(string.format("citeref: %s → %s", info.key, e.key), vim.log.levels.INFO)
-          else
+          if not ok then
             vim.notify("citeref: replacement failed – " .. tostring(err), vim.log.levels.ERROR)
           end
         end, 100)
@@ -396,9 +380,6 @@ function M.pick_crossref(ref_type, chunks, ctx)
         end
         local crossref = parse.format_crossref(ref_type, chunk.label, ctx.bufnr, chunk.source)
         util.insert_at_context(ctx, crossref)
-        vim.defer_fn(function()
-          vim.notify("citeref: inserted " .. crossref, vim.log.levels.INFO)
-        end, 100)
       end,
     },
   })

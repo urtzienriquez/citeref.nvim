@@ -151,6 +151,10 @@ function M.cite_replace()
     return
   end
   local info = parse.citation_under_cursor()
+  -- LaTeX: only cite commands (not \ref{}, \section[…]{…}, \includegraphics[…]{…}, …)
+  if info and info.style == "latex" and not (info.cmd or ""):lower():find("cite", 1, true) then
+    info = nil
+  end
   if not info then
     vim.notify("citeref: cursor is not on a citation.", vim.log.levels.WARN)
     return
@@ -238,13 +242,34 @@ end
 -- Keymaps
 -- ─────────────────────────────────────────────────────────────
 
-local function map(mode, lhs, rhs, desc)
+--- Default keymaps: each maps a key to one of the <Plug>(citeref-…) mappings of
+--- plugin/citeref.lua. A default is skipped when its key is already mapped in the buffer, or when
+--- the user has mapped that <Plug> themselves.
+local DEFAULT_MAPS = {
+  { "cite_i", "i", "cite", "insert citation (in this file's syntax)" },
+  { "cite_n", "n", "cite", "insert citation (in this file's syntax)" },
+  { "cite_markdown_i", "i", "cite-markdown", "insert citation (markdown)" },
+  { "cite_markdown_n", "n", "cite-markdown", "insert citation (markdown)" },
+  { "cite_latex_i", "i", "cite-latex", "insert citation (LaTeX)" },
+  { "cite_latex_n", "n", "cite-latex", "insert citation (LaTeX)" },
+  { "cite_myst_i", "i", "cite-myst", "insert citation (MyST)" },
+  { "cite_myst_n", "n", "cite-myst", "insert citation (MyST)" },
+  { "cite_replace_n", "n", "replace", "replace citation under cursor" },
+  { "show_entry_n", "n", "entry", "the whole .bib entry, in a split" },
+  { "crossref_figure_i", "i", "ref-figure", "insert figure crossref" },
+  { "crossref_figure_n", "n", "ref-figure", "insert figure crossref" },
+  { "crossref_table_i", "i", "ref-table", "insert table crossref" },
+  { "crossref_table_n", "n", "ref-table", "insert table crossref" },
+}
+
+local function buf_has_map(mode, lhs)
+  local want = vim.keycode(lhs)
   for _, km in ipairs(vim.api.nvim_buf_get_keymap(0, mode)) do
-    if km.lhs == lhs then
-      return
+    if km.lhs == lhs or vim.keycode(km.lhs) == want then
+      return true
     end
   end
-  vim.keymap.set(mode, lhs, rhs, { buffer = true, silent = true, desc = desc })
+  return false
 end
 
 local function set_keymaps()
@@ -252,44 +277,11 @@ local function set_keymaps()
   if not km.enabled then
     return
   end
-  if km.cite_i then
-    map("i", km.cite_i, M.cite, "citeref: insert citation (in this file's syntax)")
-  end
-  if km.cite_n then
-    map("n", km.cite_n, M.cite, "citeref: insert citation (in this file's syntax)")
-  end
-  if km.cite_markdown_i then
-    map("i", km.cite_markdown_i, M.cite_markdown, "citeref: insert citation (markdown)")
-  end
-  if km.cite_markdown_n then
-    map("n", km.cite_markdown_n, M.cite_markdown, "citeref: insert citation (markdown)")
-  end
-  if km.cite_latex_i then
-    map("i", km.cite_latex_i, M.cite_latex, "citeref: insert citation (LaTeX)")
-  end
-  if km.cite_latex_n then
-    map("n", km.cite_latex_n, M.cite_latex, "citeref: insert citation (LaTeX)")
-  end
-  if km.cite_myst_i then
-    map("i", km.cite_myst_i, M.cite_myst, "citeref: insert citation (MyST)")
-  end
-  if km.cite_myst_n then
-    map("n", km.cite_myst_n, M.cite_myst, "citeref: insert citation (MyST)")
-  end
-  if km.cite_replace_n then
-    map("n", km.cite_replace_n, M.cite_replace, "citeref: replace citation under cursor")
-  end
-  if km.crossref_figure_i then
-    map("i", km.crossref_figure_i, M.crossref_figure, "citeref: insert figure crossref")
-  end
-  if km.crossref_figure_n then
-    map("n", km.crossref_figure_n, M.crossref_figure, "citeref: insert figure crossref")
-  end
-  if km.crossref_table_i then
-    map("i", km.crossref_table_i, M.crossref_table, "citeref: insert table crossref")
-  end
-  if km.crossref_table_n then
-    map("n", km.crossref_table_n, M.crossref_table, "citeref: insert table crossref")
+  for _, d in ipairs(DEFAULT_MAPS) do
+    local lhs, mode, plug = km[d[1]], d[2], "<Plug>(citeref-" .. d[3] .. ")"
+    if lhs and not buf_has_map(mode, lhs) and vim.fn.hasmapto(plug, mode) == 0 then
+      vim.keymap.set(mode, lhs, plug, { buffer = true, remap = true, desc = "citeref: " .. d[4] })
+    end
   end
 end
 
@@ -330,13 +322,29 @@ local function set_sync(buf)
   end
 end
 
+--- The loaded buffers citeref is attached to (for :checkhealth).
+---@return integer[]
+function M.attached_buffers()
+  local out = {}
+  for buf in pairs(attached) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      out[#out + 1] = buf
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 function M.attach()
   local buf = vim.api.nvim_get_current_buf()
   if attached[buf] then
+    -- FileType again (:edit, :set ft=…): the ftplugin may have set 'omnifunc' & co. once more
+    require("citeref.native").attach(buf)
     return
   end
   attached[buf] = true
   set_keymaps()
+  require("citeref.native").attach(buf)
   set_sync(buf)
   vim.api.nvim_create_autocmd("BufDelete", {
     buffer = buf,
@@ -370,7 +378,6 @@ function M.set_latex_format(format)
   end
   config.options = config.options or vim.deepcopy(config.defaults)
   config.options.default_latex_format = format
-  vim.notify("citeref: latex format set to '" .. format .. "'.", vim.log.levels.INFO)
 end
 
 --- Set the default MyST cite role for the current session.
@@ -392,7 +399,6 @@ function M.set_myst_format(format)
   end
   config.options = config.options or vim.deepcopy(config.defaults)
   config.options.default_myst_format = format
-  vim.notify("citeref: myst format set to '" .. format .. "'.", vim.log.levels.INFO)
 end
 
 -- ─────────────────────────────────────────────────────────────

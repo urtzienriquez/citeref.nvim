@@ -8,6 +8,12 @@
 ---@field default_latex_format string  Default LaTeX cite command (e.g. "cite", "citep", "citet")
 ---@field default_myst_format string   Default MyST cite role (e.g. "cite:p", "cite:t")
 ---@field write_bib CiterefWriteBibConfig
+---@field native CiterefNativeConfig
+
+---@class CiterefNativeConfig
+---@field tagfunc    boolean  <C-]> / :tag on a citation key jumps to its .bib entry
+---@field omnifunc   boolean  <C-x><C-o> completes citation keys
+---@field keywordprg boolean  K on a citation shows its entry
 
 ---@class CiterefWriteBibConfig
 ---@field output  string    file name (relative to the documents) or absolute path
@@ -25,6 +31,7 @@
 ---@field cite_myst_i       string|false
 ---@field cite_myst_n       string|false
 ---@field cite_replace_n    string|false
+---@field show_entry_n      string|false   the whole .bib entry, in a split
 ---@field crossref_figure_i string|false
 ---@field crossref_figure_n string|false
 ---@field crossref_table_i  string|false
@@ -88,10 +95,19 @@ M.defaults = {
     cite_myst_i = "<C-a>s",
     cite_myst_n = "<leader>as",
     cite_replace_n = "<leader>ar",
+    show_entry_n = "gK", -- the whole .bib entry under the cursor, in a split
     crossref_figure_i = "<C-a>f",
     crossref_figure_n = "<leader>af",
     crossref_table_i = "<C-a>t",
     crossref_table_n = "<leader>at",
+  },
+
+  -- Hooks into Neovim's own mechanisms, set per buffer. Each claims only citations and hands
+  -- everything else to what the buffer had before (LSP, the ftplugin, the old 'keywordprg').
+  native = {
+    tagfunc = true, -- <C-]>, :tag, <C-x><C-]> on a citation key → its .bib entry
+    omnifunc = true, -- <C-x><C-o> completes citation keys
+    keywordprg = true, -- K on a citation shows its entry in a float
   },
 
   -- write_bib(): .bib with only the cited entries, written next to the documents

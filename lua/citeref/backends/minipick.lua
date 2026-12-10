@@ -86,7 +86,6 @@ local function insert_after_pick(ctx, text)
     local ok = pcall(vim.api.nvim_buf_set_text, ctx.buf, row - 1, col, row - 1, col, { text })
     if not ok then
       pcall(vim.api.nvim_put, { text }, "c", false, true)
-      vim.notify("citeref: inserted " .. text, vim.log.levels.INFO)
       return
     end
 
@@ -98,8 +97,6 @@ local function insert_after_pick(ctx, text)
     if ctx.was_insert_mode then
       vim.cmd("startinsert")
     end
-
-    vim.notify("citeref: inserted " .. text, vim.log.levels.INFO)
   end)
 end
 
@@ -175,7 +172,6 @@ function M.pick_citation(format, entries, ctx, cmd)
       func = function()
         latex_fmt = next_latex_format(latex_fmt.cmd)
         MiniPick.set_picker_opts({ source = { name = current_name() } })
-        vim.notify("citeref: " .. latex_fmt.label, vim.log.levels.INFO)
         return false -- keep picker open
       end,
     }
@@ -185,7 +181,6 @@ function M.pick_citation(format, entries, ctx, cmd)
       func = function()
         myst_fmt = next_myst_format(myst_fmt.cmd)
         MiniPick.set_picker_opts({ source = { name = current_name() } })
-        vim.notify("citeref: " .. myst_fmt.label, vim.log.levels.INFO)
         return false
       end,
     }
@@ -230,10 +225,7 @@ function M.pick_citation(format, entries, ctx, cmd)
         table.sort(keys)
         if format == "latex" and ctx.latex_append then
           vim.schedule(function()
-            local added = util.append_to_latex_cite(ctx, keys)
-            if added then
-              vim.notify("citeref: added " .. added, vim.log.levels.INFO)
-            end
+            util.append_to_latex_cite(ctx, keys)
           end)
         elseif format == "myst" then
           prompt_wrappers(function(prefix, suffix)
@@ -279,9 +271,6 @@ function M.replace(entries, info)
         local stripped = item:gsub(" %(current%)$", "")
         local e = lookup[item] or lookup[stripped]
         if not e or e.key == info.key then
-          vim.schedule(function()
-            vim.notify("citeref: same citation selected – no change", vim.log.levels.INFO)
-          end)
           return
         end
         local replacement
@@ -299,9 +288,7 @@ function M.replace(entries, info)
         vim.schedule(function()
           local ok, err =
             pcall(vim.api.nvim_buf_set_text, buf, row - 1, s_col, row - 1, e_col, { replacement })
-          if ok then
-            vim.notify(string.format("citeref: %s → %s", info.key, e.key), vim.log.levels.INFO)
-          else
+          if not ok then
             vim.notify("citeref: replacement failed – " .. tostring(err), vim.log.levels.ERROR)
           end
         end)

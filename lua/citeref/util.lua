@@ -7,6 +7,12 @@ local M = {}
 
 local PREVIEW_NS = vim.api.nvim_create_namespace("citeref_preview")
 
+--- Set a window option like :setlocal. (`vim.wo[win].x = v` is :set: it also changes the global
+--- value, so windows the user opens afterwards would inherit it.)
+function M.set_win_option(win, name, value)
+  vim.api.nvim_set_option_value(name, value, { win = win, scope = "local" })
+end
+
 M.PREVIEW_HIGHLIGHTS = {
   CiterefPreviewKey = "Special",
   CiterefPreviewLabel = "Label",
@@ -29,13 +35,14 @@ end
 --- long fields under the value column.
 ---@param buf integer
 ---@param entry CiterefEntry
-function M.render_entry_preview(buf, entry)
+---@param opts? { abstract?: boolean }  see parse.entry_preview_lines
+function M.render_entry_preview(buf, entry, opts)
   if not (buf and vim.api.nvim_buf_is_valid(buf)) then
     return
   end
   M.define_preview_highlights()
   local parse = require("citeref.parse")
-  local lines, marks = parse.entry_preview_lines(entry)
+  local lines, marks = parse.entry_preview_lines(entry, opts)
   local ma = vim.bo[buf].modifiable
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
@@ -45,11 +52,10 @@ function M.render_entry_preview(buf, entry)
     pcall(vim.api.nvim_buf_set_extmark, buf, PREVIEW_NS, m[1], m[2], { end_col = m[3], hl_group = m[4] })
   end
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    local wo = vim.wo[win]
-    wo.wrap = true
-    wo.linebreak = true
-    wo.breakindent = true
-    wo.breakindentopt = "shift:" .. parse.PREVIEW_LABEL_WIDTH
+    M.set_win_option(win, "wrap", true)
+    M.set_win_option(win, "linebreak", true)
+    M.set_win_option(win, "breakindent", true)
+    M.set_win_option(win, "breakindentopt", "shift:" .. parse.PREVIEW_LABEL_WIDTH)
   end
 end
 
@@ -164,7 +170,6 @@ function M.append_to_latex_cite(ctx, keys)
   end
   local merged = LATEX_FORMATS.merge_keys(existing, keys)
   if not merged then
-    vim.notify("citeref: already cited", vim.log.levels.INFO)
     return nil
   end
   local text = LATEX_FORMATS.join(merged)

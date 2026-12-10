@@ -973,6 +973,7 @@ describe("the .bib files", function()
   end)
 
   it("are parsed again only when they change", function()
+    require("citeref.config").set({ backend = "fzf" }) -- (no bib_files: only the one beside the buffer)
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
     local bib = dir .. "/lib.bib"
@@ -993,5 +994,91 @@ describe("the .bib files", function()
     assert.same({ "two2021" }, keys)
     parse.parse_bib = real
     vim.cmd("bwipeout!")
+  end)
+end)
+
+describe("citation_under_cursor with LaTeX optional arguments", function()
+  after_each(function()
+    vim.cmd("silent! %bwipeout!")
+  end)
+
+  local function at(line, needle)
+    vim.cmd("enew")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { line })
+    vim.api.nvim_win_set_cursor(0, { 1, line:find(needle, 1, true) - 1 })
+    return parse.citation_under_cursor()
+  end
+
+  it("skips [..] arguments before the key list", function()
+    local line = "x \\parencite[but see][]{kolbe2010,enriquez-urzelai2020,riddell2022} y"
+    local info = at(line, "urzelai")
+    assert.are.equal("enriquez-urzelai2020", info.key)
+    assert.are.equal("parencite", info.cmd)
+    assert.are.same({ "kolbe2010", "enriquez-urzelai2020", "riddell2022" }, info.all_keys)
+    assert.are.equal(line:find("{", 1, true) - 1, info.brace_open)
+  end)
+
+  it("handles brace groups inside the optional argument", function()
+    local info = at("\\parencite[\\qty{-2}{\\celsius};][]{enriquez-urzelai2024}", "enriquez")
+    assert.are.equal("enriquez-urzelai2024", info.key)
+  end)
+
+  it("still finds the key in a plain cite", function()
+    assert.are.equal("b", at("\\cite{a, b}", "b}").key)
+  end)
+end)
+
+describe("format_bib_entry", function()
+  local raw = table.concat({
+    "@Article{doe2020,",
+    "  abstract = {Many   spaces",
+    "               and lines},",
+    '  Title    = "A {DNA} Study",',
+    "  month = jan,",
+    "  year = 2020,",
+    "  author={Doe, J. and {Smith and Sons}},",
+    "  keywords = {a, b}",
+    "}",
+  }, "\n")
+
+  it("orders the fields, the abstract last, and aligns the =", function()
+    local lines, value_col = parse.format_bib_entry(raw)
+    assert.are.same({
+      "@article{doe2020,",
+      "  title    = {A {DNA} Study},",
+      "  author   = {Doe, J. and {Smith and Sons}},",
+      "  year     = 2020,",
+      "  month    = jan,",
+      "  keywords = {a, b},",
+      "  abstract = {Many spaces and lines}",
+      "}",
+    }, lines)
+    assert.are.equal(13, value_col)
+  end)
+
+  it("keeps commas inside braces and quotes within one field", function()
+    local e = parse.bib_fields('@misc{k, note = "x, y", title = {a, {b, c}}}')
+    assert.are.same({ "x, y", "a, {b, c}" }, { e.fields[1].value, e.fields[2].value })
+  end)
+
+  it("returns nil for something that is not an entry", function()
+    assert.is_nil(parse.format_bib_entry("not a bib entry"))
+  end)
+end)
+
+describe("parse_bib whitespace", function()
+  it("collapses runs of spaces and continuation indentation in the values", function()
+    local bib = vim.fn.tempname() .. ".bib"
+    vim.fn.writefile({
+      "@article{ws2020,",
+      "  title = {A    Title},",
+      "  abstract = {Abstract                          The first line",
+      "               and the   second.},",
+      "}",
+    }, bib)
+    local e = parse.parse_bib(bib)[1]
+    assert.are.equal("A Title", e.title)
+    assert.are.equal("Abstract The first line and the second.", e.abstract)
+    vim.fn.delete(bib)
   end)
 end)

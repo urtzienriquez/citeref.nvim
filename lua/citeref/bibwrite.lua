@@ -569,7 +569,7 @@ function M.write_bib(opts)
     notify(
       basename(r.out_path)
         .. " was not written by citeref; not overwriting it.\n"
-        .. "  Use :CiterefWriteBib! to overwrite it, or set write_bib.output to another name.",
+        .. "  Use :Citeref bib! to overwrite it, or set write_bib.output to another name.",
       vim.log.levels.ERROR
     )
     return nil
@@ -614,9 +614,6 @@ local function sync_file(r, cited, nocite_all)
     vim.notify("citeref: " .. err, vim.log.levels.ERROR)
     return nil
   end
-  if res.changed then
-    vim.notify(string.format("citeref: %d entries → %s", res.written, basename(r.out_path)), vim.log.levels.INFO)
-  end
   local missing = table.concat(res.missing, ",")
   if missing ~= "" and not (prev and prev.missing == missing) then
     vim.notify("citeref: cited but not in any .bib: " .. table.concat(res.missing, ", "), vim.log.levels.WARN)
@@ -627,7 +624,7 @@ end
 
 --- Bring the .bib files citeref wrote in `buf`'s folder up to date (those
 --- whose first line is M.MARKER, whatever their name). Nothing is created:
---- files are created with :CiterefWriteBib / write_bib().
+--- files are created with :Citeref bib / write_bib().
 --- Returns nil when there is nothing to sync, else the result for the first
 --- file (`skipped = true` when neither the cited keys nor the bib files
 --- changed since the last run) and a table of results by path.

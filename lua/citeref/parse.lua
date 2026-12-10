@@ -33,21 +33,26 @@ end
 
 --- Resolve the list of .bib files to use, merging configured paths with any
 --- *.bib files found beside the current buffer and in the current working directory.
+local warned_missing = {} -- configured .bib files that do not exist: warned about once each
+
+---@param opts? { quiet?: boolean }  quiet: no warnings (for tagfunc, omnifunc, K)
 ---@return string[]
-function M.resolve_bib_files()
+function M.resolve_bib_files(opts)
+  local quiet = opts and opts.quiet
   local cfg = require("citeref.config").get()
   local seen = {}
   local files = {}
 
   local function add(path)
-    local expanded = vim.fn.expand(path)
+    local expanded = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(path), ":p"))
     if seen[expanded] then
       return
     end
     seen[expanded] = true
     if vim.fn.filereadable(expanded) == 1 then
       files[#files + 1] = expanded
-    else
+    elseif not quiet and not warned_missing[expanded] then
+      warned_missing[expanded] = true
       vim.notify("citeref: bib file not found: " .. expanded, vim.log.levels.WARN)
     end
   end
@@ -67,7 +72,7 @@ function M.resolve_bib_files()
     end
   end
 
-  if #files == 0 then
+  if #files == 0 and not quiet then
     vim.notify(
       "citeref: no .bib files found.\n" .. "  Put a .bib file in the current directory, or set bib_files in setup().",
       vim.log.levels.WARN
@@ -106,6 +111,8 @@ function M.parse_bib(file_paths)
       local current = {}
       local in_entry = false
       local cur_field = nil
+      -- whether the last field's value goes on past its line (braces still open, or a quote)
+      local field_open, open_depth, open_quote = false, 0, false
 
       for line in file:lines() do
         local _, key = line:match("^%s*@(%w+)%s*{%s*([^,%s]+)")
@@ -116,8 +123,10 @@ function M.parse_bib(file_paths)
           current = { key = key, title = "", author = "", year = "", journaltitle = "", abstract = "" }
           in_entry = true
           cur_field = nil
+          field_open, open_depth, open_quote = false, 0, false
         elseif in_entry then
           local field, value = line:match('%s*(%w+)%s*=%s*[{"](.-)[}",]*$')
+          local bare_field, bare_value = line:match("^%s*(%w+)%s*=%s*([%w%-/]+)%s*,?%s*$")
           if field and value then
             field = field:lower()
             value = value:gsub("[{}]", ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -132,7 +141,7 @@ function M.parse_bib(file_paths)
               cur_field = "year"
             elseif field == "date" and current.year == "" then
               current.year = value
-              cur_field = "date"
+              cur_field = "year"
             elseif field == "journaltitle" then
               current.journaltitle = value
               cur_field = "journaltitle"
@@ -142,13 +151,49 @@ function M.parse_bib(file_paths)
             else
               cur_field = nil
             end
+            -- A value that ends on this line ({…} balanced, or "…" closed): later lines are not
+            -- part of it
+            local rhs = line:match("=%s*(.*)$") or ""
+            local depth = select(2, rhs:gsub("{", "")) - select(2, rhs:gsub("}", ""))
+            open_quote = rhs:sub(1, 1) == '"' and not rhs:match('^".*"%s*,?%s*$')
+            open_depth = depth
+            field_open = open_quote or depth > 0
+            if not field_open then
+              cur_field = nil
+            end
+          elseif bare_field and not field_open then
+            -- year = 2020, month = jan, volume = 3, …: no braces nor quotes
+            bare_field = bare_field:lower()
+            if bare_field == "year" or (bare_field == "date" and current.year == "") then
+              current.year = bare_value
+            end
+            cur_field = nil
           else
             if cur_field and not line:match("^[^%s]+") then
               local cont = line:gsub("[{}]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+              if line:match('[}"]%s*,%s*$') then -- (the field's last line: not its comma)
+                cont = cont:gsub("%s*,$", "")
+              end
+              if open_quote then -- (a "…" value's closing quote)
+                cont = cont:gsub('"$', "")
+              end
               if cur_field == "author" then
                 cont = cont:gsub("%s+and%s+", "; ")
               end
               current[cur_field] = current[cur_field] .. " " .. cont
+            end
+            if field_open then
+              open_depth = open_depth + select(2, line:gsub("{", "")) - select(2, line:gsub("}", ""))
+              local closed
+              if open_quote then
+                closed = line:match('"%s*,?%s*$') ~= nil
+              else
+                closed = open_depth <= 0
+              end
+              if closed then
+                field_open, open_quote = false, false
+                cur_field = nil
+              end
             end
           end
 
@@ -163,6 +208,15 @@ function M.parse_bib(file_paths)
         table.insert(all, current)
       end
       file:close()
+    end
+  end
+
+  -- One space between words: abstracts (e.g. Zotero's exports) come with runs of spaces and the
+  -- indentation of their continuation lines
+  local TEXT_FIELDS = { "title", "author", "year", "journaltitle", "abstract" }
+  for _, e in ipairs(all) do
+    for _, f in ipairs(TEXT_FIELDS) do
+      e[f] = vim.trim((e[f]:gsub("%s+", " ")))
     end
   end
 
@@ -186,8 +240,9 @@ local function entries_of(path)
   return hit.entries
 end
 
-function M.load_entries()
-  local files = M.resolve_bib_files()
+---@param opts? { quiet?: boolean }
+function M.load_entries(opts)
+  local files = M.resolve_bib_files(opts)
   if #files == 0 then
     return {}
   end
@@ -201,10 +256,207 @@ function M.load_entries()
       end
     end
   end
-  if #entries == 0 then
+  if #entries == 0 and not (opts and opts.quiet) then
     vim.notify("citeref: bib files found but no entries could be parsed", vim.log.levels.WARN)
   end
   return entries
+end
+
+--- The entry for `key`, without warnings; nil when no .bib has it.
+---@param key string
+---@return CiterefEntry|nil
+function M.find_entry(key)
+  for _, e in ipairs(M.load_entries({ quiet = true })) do
+    if e.key == key then
+      return e
+    end
+  end
+end
+
+--- The .bib files nearest the current buffer first: its folder, then the cwd, then the rest
+--- (bib_files).
+---@return string[]
+function M.bib_files_nearest_first()
+  local here = vim.api.nvim_buf_get_name(0)
+  local buf_dir = here ~= "" and vim.fs.normalize(vim.fn.fnamemodify(here, ":p:h")) or nil
+  local cwd = vim.fs.normalize(vim.fn.getcwd())
+  local ranked = {}
+  for i, path in ipairs(M.resolve_bib_files({ quiet = true })) do
+    local dir = vim.fs.dirname(path)
+    local rank = dir == buf_dir and 1 or dir == cwd and 2 or 3
+    ranked[#ranked + 1] = { path = path, rank = rank, i = i }
+  end
+  table.sort(ranked, function(a, b)
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
+    end
+    return a.i < b.i
+  end)
+  return vim.tbl_map(function(r)
+    return r.path
+  end, ranked)
+end
+
+--- Every place each key is defined, nearest file first (see bib_files_nearest_first).
+---@return table<string, { path: string, lnum: integer }[]>
+local key_lines = {} -- [path] = { stamp, keys = { { key, lnum }, … } }: read again only when it changes
+
+--- The entry keys of the .bib at `path` with their line numbers.
+---@param path string
+---@return { [1]: string, [2]: integer }[]
+local function keys_of(path)
+  local st = vim.uv.fs_stat(path)
+  local stamp = st and (st.size .. ":" .. st.mtime.sec .. ":" .. st.mtime.nsec) or ""
+  local hit = key_lines[path]
+  if hit and hit.stamp == stamp then
+    return hit.keys
+  end
+  local keys = {}
+  local f = io.open(path, "r")
+  if f then
+    local lnum = 0
+    for line in f:lines() do
+      lnum = lnum + 1
+      local key = line:match("^%s*@%w+%s*{%s*([^,%s]+)")
+      if key then
+        keys[#keys + 1] = { key, lnum }
+      end
+    end
+    f:close()
+  end
+  key_lines[path] = { stamp = stamp, keys = keys }
+  return keys
+end
+
+function M.entry_locations()
+  local locations = {}
+  for _, path in ipairs(M.bib_files_nearest_first()) do
+    for _, kl in ipairs(keys_of(path)) do
+      local key = kl[1]
+      locations[key] = locations[key] or {}
+      table.insert(locations[key], { path = path, lnum = kl[2] })
+    end
+  end
+  return locations
+end
+
+-- ─────────────────────────────────────────────────────────────
+-- A raw .bib entry, tidied (gK)
+-- ─────────────────────────────────────────────────────────────
+
+--- Split `s` at the commas that are outside braces and quotes.
+---@param s string
+---@return string[]
+local function split_top_level(s)
+  local parts, depth, in_quote, start = {}, 0, false, 1
+  for i = 1, #s do
+    local c = s:sub(i, i)
+    if c == "{" then
+      depth = depth + 1
+    elseif c == "}" then
+      depth = depth - 1
+    elseif c == '"' and depth == 0 and s:sub(i - 1, i - 1) ~= "\\" then
+      in_quote = not in_quote
+    elseif c == "," and depth == 0 and not in_quote then
+      parts[#parts + 1] = s:sub(start, i - 1)
+      start = i + 1
+    end
+  end
+  parts[#parts + 1] = s:sub(start)
+  return parts
+end
+
+--- Whether `v` is one balanced {...} group from its first character to its last.
+local function one_group(v)
+  if v:sub(1, 1) ~= "{" or v:sub(-1) ~= "}" then
+    return false
+  end
+  local depth = 0
+  for i = 1, #v do
+    local c = v:sub(i, i)
+    depth = depth + (c == "{" and 1 or c == "}" and -1 or 0)
+    if depth == 0 and i < #v then
+      return false
+    end
+  end
+  return true
+end
+
+--- The type, key and fields of a raw .bib entry, values with their whitespace collapsed.
+--- A field's `bare` is true for values written without braces or quotes (numbers, @string macros,
+--- concatenations with #): they are kept that way.
+---@param raw string
+---@return { type: string, key: string, fields: { name: string, value: string, bare: boolean }[] }|nil
+function M.bib_fields(raw)
+  local typ, key, rest = raw:match("^%s*@(%w+)%s*[{(]%s*([^,%s]+)%s*,(.*)$")
+  if not typ then
+    return nil
+  end
+  rest = rest:gsub("%s*[})]%s*$", "") -- (the entry's closing brace)
+  local fields = {}
+  for _, part in ipairs(split_top_level(rest)) do
+    local name, value = part:match("^%s*([%w_%-%.:+]+)%s*=%s*(.-)%s*$")
+    if name and value ~= "" then
+      local bare = true
+      if one_group(value) then
+        value, bare = value:sub(2, -2), false
+      elseif #value >= 2 and value:match('^".*"$') and not (" " .. value:sub(2, -2)):find('[^\\]"') then
+        -- one quoted string (not "a" # "b", which stays bare)
+        value, bare = value:sub(2, -2), false
+      end
+      fields[#fields + 1] = { name = name:lower(), value = vim.trim((value:gsub("%s+", " "))), bare = bare }
+    end
+  end
+  return { type = typ:lower(), key = key, fields = fields }
+end
+
+--- The order fields are shown in: what the work is, who wrote it, when, where it appeared, how to
+--- find it; anything else after those, in the order of the file; the abstract last.
+local FIELD_ORDER = {
+  "title", "subtitle", "titleaddon", "shorttitle", "author", "editor", "translator",
+  "date", "year", "month", "origdate",
+  "journaltitle", "journal", "shortjournal", "booktitle", "maintitle", "series", "eventtitle",
+  "volume", "number", "issue", "pages", "eid", "pagetotal", "chapter", "edition",
+  "publisher", "institution", "school", "organization", "location", "address",
+  "doi", "isbn", "issn", "url", "urldate", "eprint", "eprinttype", "eprintclass",
+}
+local FIELD_RANK = {}
+for i, f in ipairs(FIELD_ORDER) do
+  FIELD_RANK[f] = i
+end
+
+--- A raw .bib entry as tidy BibTeX: fields in a reading order (FIELD_ORDER, the abstract last),
+--- names padded so every "=" lines up, whitespace collapsed. Still valid BibTeX.
+---@param raw string
+---@return string[]|nil lines, integer|nil value_col  (0-based column where the values start)
+function M.format_bib_entry(raw)
+  local e = M.bib_fields(raw)
+  if not e or #e.fields == 0 then
+    return nil
+  end
+  local fields = {}
+  for i, f in ipairs(e.fields) do
+    local rank = FIELD_RANK[f.name] or (f.name == "abstract" and math.huge or #FIELD_ORDER + 1)
+    fields[#fields + 1] = { f = f, rank = rank, i = i }
+  end
+  table.sort(fields, function(a, b)
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
+    end
+    return a.i < b.i
+  end)
+  local width = 0
+  for _, x in ipairs(fields) do
+    width = math.max(width, #x.f.name)
+  end
+  local lines = { ("@%s{%s,"):format(e.type, e.key) }
+  for i, x in ipairs(fields) do
+    local f = x.f
+    local value = f.bare and f.value or ("{" .. f.value .. "}")
+    lines[#lines + 1] = ("  %s%s = %s%s"):format(f.name, (" "):rep(width - #f.name), value, i < #fields and "," or "")
+  end
+  lines[#lines + 1] = "}"
+  return lines, 2 + width + 3
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -230,8 +482,9 @@ M.PREVIEW_LABEL_WIDTH = 10
 --- The entry preview as lines, plus the highlights to lay over them.
 --- Each mark is { row (0-based), col_start, col_end (byte, exclusive), hl_group }.
 ---@param entry CiterefEntry
+---@param opts? { abstract?: boolean }  abstract = false leaves it out (K's float)
 ---@return string[] lines, table[] marks
-function M.entry_preview_lines(entry)
+function M.entry_preview_lines(entry, opts)
   local lines, marks = {}, {}
   if entry.key and entry.key ~= "" then
     local head = "@" .. entry.key
@@ -254,7 +507,12 @@ function M.entry_preview_lines(entry)
   add("Author:", entry.author, "CiterefPreviewAuthor")
   add("Year:", entry.year, "CiterefPreviewYear")
   add("Journal:", entry.journaltitle, "CiterefPreviewJournal")
-  add("Abstract:", entry.abstract, "CiterefPreviewAbstract")
+  if not (opts and opts.abstract == false) then
+    add("Abstract:", entry.abstract, "CiterefPreviewAbstract")
+  end
+  if lines[#lines] == "" then
+    lines[#lines] = nil
+  end
   return lines, marks
 end
 
@@ -389,50 +647,61 @@ function M.citation_under_cursor()
     mp = e + 1
   end
 
-  -- LaTeX \cmd{...}
+  -- LaTeX \cmd{...}, also with optional arguments: \parencite[see][p. 5]{key}
   local sp = 1
   while true do
-    local s, e = line:find("\\%a+%s*{%s*[^{}]-%s*}", sp)
+    local s, e, cmd = line:find("\\(%a+)", sp)
     if not s then
       break
     end
-    local capture = line:sub(s, e)
-    local cmd, inside = capture:match("\\(%a+)%s*{%s*([^{}]-)%s*}")
-    if cmd and inside then
-      local bo = line:find("{", s, true)
-      local bc = line:find("}", bo, true)
-      if bo and bc then
-        local isp = 1
-        while true do
-          local ks, ke = inside:find("[^,%s]+", isp)
-          if not ks then
-            break
-          end
-          local abs_s = bo + ks
-          local abs_e = bo + ke
-          if col >= abs_s - 1 and col <= abs_e - 1 then
-            local all_keys = {}
-            for k in inside:gmatch("[^,%s]+") do
-              all_keys[#all_keys + 1] = k
-            end
-            return {
-              key = inside:sub(ks, ke),
-              start_col = abs_s - 1,
-              end_col = abs_e - 1,
-              style = "latex",
-              cmd = cmd,
-              all_keys = all_keys,
-              cmd_start = s - 1,
-              cmd_end = e - 1,
-              brace_open = bo - 1,
-              brace_close = bc - 1,
-            }
-          end
-          isp = ke + 1
-        end
-      end
-    end
     sp = e + 1
+    -- Skip whitespace and [...] arguments to the key list's "{"
+    local p = e + 1
+    while true do
+      p = p + #line:match("^%s*", p)
+      if line:sub(p, p) ~= "[" then
+        break
+      end
+      local close = line:find("]", p, true)
+      if not close then
+        break
+      end
+      p = close + 1
+    end
+    local bo = line:sub(p, p) == "{" and p or nil
+    local bc = bo and line:find("[{}]", bo + 1)
+    if bc and line:sub(bc, bc) == "}" then
+      local inside = line:sub(bo + 1, bc - 1)
+      local isp = 1
+      while true do
+        local ks, ke = inside:find("[^,%s]+", isp)
+        if not ks then
+          break
+        end
+        local abs_s = bo + ks
+        local abs_e = bo + ke
+        if col >= abs_s - 1 and col <= abs_e - 1 then
+          local all_keys = {}
+          for k in inside:gmatch("[^,%s]+") do
+            all_keys[#all_keys + 1] = k
+          end
+          return {
+            key = inside:sub(ks, ke),
+            start_col = abs_s - 1,
+            end_col = abs_e - 1,
+            style = "latex",
+            cmd = cmd,
+            all_keys = all_keys,
+            cmd_start = s - 1,
+            cmd_end = bc - 1,
+            brace_open = bo - 1,
+            brace_close = bc - 1,
+          }
+        end
+        isp = ke + 1
+      end
+      sp = bc + 1
+    end
   end
 
   return nil

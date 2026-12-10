@@ -4,9 +4,34 @@ if vim.g.loaded_citeref == 1 then
 end
 vim.g.loaded_citeref = 1
 
-vim.api.nvim_create_user_command("CiterefWriteBib", function(cmd)
-  require("citeref").write_bib({ output = cmd.args ~= "" and cmd.args or nil, force = cmd.bang })
-end, { nargs = "?", bang = true, complete = "file", desc = "citeref: write a .bib with the cited entries" })
+vim.api.nvim_create_user_command("Citeref", function(o)
+  require("citeref.command").run(o)
+end, {
+  nargs = "*",
+  bang = true,
+  complete = function(lead, cmdline)
+    return require("citeref.command").complete(lead, cmdline)
+  end,
+  desc = "citeref: alone, the actions to pick from; or cite, replace, ref, show, entry, bib, format",
+})
+
+-- <Plug> mappings: map your own keys to these, e.g.
+--   vim.keymap.set("i", "<C-g>c", "<Plug>(citeref-cite)")
+local function plug(name, modes, fn, desc)
+  vim.keymap.set(modes, "<Plug>(citeref-" .. name .. ")", function()
+    require("citeref")[fn]()
+  end, { silent = true, desc = "citeref: " .. desc })
+end
+plug("cite", { "n", "i" }, "cite", "insert citation (in this file's syntax)")
+plug("cite-markdown", { "n", "i" }, "cite_markdown", "insert citation (markdown)")
+plug("cite-latex", { "n", "i" }, "cite_latex", "insert citation (LaTeX)")
+plug("cite-myst", { "n", "i" }, "cite_myst", "insert citation (MyST)")
+plug("replace", "n", "cite_replace", "replace citation under cursor")
+vim.keymap.set("n", "<Plug>(citeref-entry)", function()
+  require("citeref.native").entry()
+end, { silent = true, desc = "citeref: the whole .bib entry, in a split" })
+plug("ref-figure", { "n", "i" }, "crossref_figure", "insert figure crossref")
+plug("ref-table", { "n", "i" }, "crossref_table", "insert table crossref")
 
 vim.schedule(function()
   local group = vim.api.nvim_create_augroup("citeref", { clear = true })

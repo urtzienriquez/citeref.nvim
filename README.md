@@ -20,6 +20,7 @@ Contributions are very welcomed! See [Contributing](#contributing)
 
 ## Requirements
 
+- **Neovim 0.10** or later.
 - **One picker or completion backend** (required — no auto-detection):
   - [fzf-lua](https://github.com/ibhagwan/fzf-lua) — full fuzzy picker with preview
   - [telescope.nvim](https://github.com/nvim-telescope/telescope.nvim) — full fuzzy picker with preview
@@ -193,6 +194,7 @@ require("citeref").setup({
     cite_myst_i       = "<C-a>s",      -- insert MyST citation — format prompt first  (insert mode)
     cite_myst_n       = "<leader>as",  -- insert MyST citation — format prompt first  (normal mode)
     cite_replace_n    = "<leader>ar",  -- replace key under cursor (normal only)
+    show_entry_n      = "gK",          -- the whole .bib entry, in a split
     crossref_figure_i = "<C-a>f",      -- crossref figure          (insert mode)
     crossref_figure_n = "<leader>af",  -- crossref figure          (normal mode)
     crossref_table_i  = "<C-a>t",      -- crossref table           (insert mode)
@@ -216,54 +218,98 @@ require("citeref").setup({
     rnoweb_labels = "all",
   },
 
-  -- :CiterefWriteBib / write_bib(), see "Writing a .bib with the cited entries".
+  -- Hooks into Neovim's own mechanisms, see "Native integration".
+  native = {
+    tagfunc    = true,  -- <C-]>, :tag, <C-x><C-]> on a citation key → its .bib entry
+    omnifunc   = true,  -- <C-x><C-o> completes citation keys
+    keywordprg = true,  -- K on a citation shows its entry in a float
+  },
+
+  -- :Citeref bib / write_bib(), see "Writing a .bib with the cited entries".
   write_bib = {
-    output  = "references.bib",  -- default name for :CiterefWriteBib
+    output  = "references.bib",  -- default name for :Citeref bib
     exclude = {},                -- Lua patterns for document names to skip
-    sync    = true,              -- keep files written by :CiterefWriteBib up to date
+    sync    = true,              -- keep files written by :Citeref bib up to date
   },
 })
 ```
 
-### Overriding individual keymaps
+### Your own keymaps: `<Plug>` mappings
+
+Every action is a `<Plug>` mapping, so you can bind your own keys without touching `setup()`:
+
+| `<Plug>` mapping                 | Modes  | Action                                 |
+| -------------------------------- | ------ | -------------------------------------- |
+| `<Plug>(citeref-cite)`           | n, i   | citation in the file's syntax          |
+| `<Plug>(citeref-cite-markdown)`  | n, i   | `@key`                                 |
+| `<Plug>(citeref-cite-latex)`     | n, i   | LaTeX citation                         |
+| `<Plug>(citeref-cite-myst)`      | n, i   | MyST citation                          |
+| `<Plug>(citeref-replace)`        | n      | replace the citation under the cursor  |
+| `<Plug>(citeref-entry)`          | n      | the whole `.bib` entry, in a split     |
+| `<Plug>(citeref-ref-figure)`     | n, i   | figure cross-reference                 |
+| `<Plug>(citeref-ref-table)`      | n, i   | table cross-reference                  |
 
 ```lua
-require("citeref").setup({
-  backend  = "fzf",
-  keymaps  = { enabled = false },
-})
-
-vim.api.nvim_create_autocmd("FileType", {
-  pattern  = { "markdown", "quarto", "rmd" },
-  callback = function()
-    local cr = require("citeref")
-    vim.keymap.set("i", "<M-c>", cr.cite_markdown,   { buffer = true })
-    vim.keymap.set("i", "<M-r>", cr.crossref_figure, { buffer = true })
-  end,
-})
+vim.keymap.set("i", "<C-g>c", "<Plug>(citeref-cite)")
+vim.keymap.set("n", "<leader>cr", "<Plug>(citeref-replace)")
 ```
+
+A default keymap steps aside when you have mapped its `<Plug>` yourself, or when its key is
+already mapped in the buffer. To use only your own, set `keymaps = { enabled = false }`.
 
 ---
 
 ## Default keymaps
 
-| Mode   | Key          | Action                        | Requires       |
-| ------ | ------------ | ----------------------------- | -------------- |
-| insert | `<C-a>m`     | Insert citation `@key`        | any backend    |
-| normal | `<leader>am` | Insert citation `@key`        | picker backend |
-| insert | `<C-a>l`     | Insert LaTeX citation         | any backend    |
-| normal | `<leader>al` | Insert LaTeX citation         | picker backend |
-| insert | `<C-a>s`     | Insert MyST citation          | picker backend |
-| normal | `<leader>as` | Insert MyST citation          | picker backend |
-| normal | `<leader>ar` | Replace citation under cursor | picker backend |
-| insert | `<C-a>f`     | Insert figure crossref        | any backend    |
-| normal | `<leader>af` | Insert figure crossref        | picker backend |
-| insert | `<C-a>t`     | Insert table crossref         | any backend    |
-| normal | `<leader>at` | Insert table crossref         | picker backend |
+| Mode   | Key          | Action                                    | Requires       |
+| ------ | ------------ | ----------------------------------------- | -------------- |
+| insert | `<C-a>a`     | Insert citation in the file's syntax      | any backend    |
+| normal | `<leader>ac` | Insert citation in the file's syntax      | picker backend |
+| insert | `<C-a>m`     | Insert citation `@key`                    | any backend    |
+| normal | `<leader>am` | Insert citation `@key`                    | picker backend |
+| insert | `<C-a>l`     | Insert LaTeX citation                     | any backend    |
+| normal | `<leader>al` | Insert LaTeX citation                     | picker backend |
+| insert | `<C-a>s`     | Insert MyST citation                      | picker backend |
+| normal | `<leader>as` | Insert MyST citation                      | picker backend |
+| normal | `<leader>ar` | Replace citation under cursor             | picker backend |
+| normal | `gK`         | Whole `.bib` entry, in a split            | any backend    |
+| insert | `<C-a>f`     | Insert figure crossref                    | any backend    |
+| normal | `<leader>af` | Insert figure crossref                    | picker backend |
+| insert | `<C-a>t`     | Insert table crossref                     | any backend    |
+| normal | `<leader>at` | Insert table crossref                     | picker backend |
 
 The inserted crossref syntax depends on the filetype — see [Cross-references](#cross-references) below.
 
 Normal-mode keymaps with a completion backend show a warning — there is no picker equivalent for normal mode without fzf-lua, telescope, snacks, or mini.pick.
+
+## The `:Citeref` command
+
+One command, with completion for its subcommands and their arguments. `:Citeref` alone lists the actions to pick from.
+
+| Command                                  | Does                                                              |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| `:Citeref cite [markdown\|latex\|myst]`  | insert a citation (in the file's syntax without an argument)      |
+| `:Citeref replace`                       | replace the citation under the cursor                             |
+| `:Citeref ref fig\|tab`                  | insert a cross-reference                                          |
+| `:Citeref show [key]`                    | the entry in a float, without its abstract (what `K` runs); keys complete from your .bib |
+| `:Citeref entry [key]`                   | the whole `.bib` entry in a split (what `gK` runs) |
+| `:Citeref bib[!] [file]`                 | write a `.bib` with the cited entries (see below)                 |
+| `:Citeref format latex\|myst [format]`   | set the default format for this session; without one, show it     |
+
+## Native integration
+
+citeref sets three buffer options, so built-in Vim commands work on citations:
+
+- **`<C-]>`** (and `:tag smith2020`, `<C-w>]`, `<C-x><C-]>`) jumps to the entry in the `.bib`; `<C-t>` comes back. When several `.bib` files have the key, the nearest comes first: the document's folder, then the cwd, then `bib_files`. `g]` or `:tselect` lists them all, `:tnext` moves on. (`'tagfunc'`)
+- **`<C-x><C-o>`** completes citation keys after `@`, inside `\cite{…}` and inside MyST roles, with the year and title beside each key and the full entry in the popup's info. Works with no completion plugin. (`'omnifunc'`)
+- **`K`** shows the entry under the cursor in a float, without its abstract, as LSP hover does. (`'keywordprg'`, through `:Citeref show`)
+- **`gK`** shows the whole entry from the nearest `.bib`, every field, tidied: in reading order (title, authors, date, journal, volume and pages, identifiers, the rest, the abstract last), the `=` aligned, whitespace collapsed, long values wrapping under their first character. It is still BibTeX, with Vim's `bib` syntax, so you can yank it as it is. The split opens like fugitive's windows: across the whole width, at the bottom or the top as `'splitbelow'` says, sized to the entry, with the cursor in it. `gK` on another citation reuses it; `gq` (or `:q`) closes it and takes you back. Its first line is `% file:line`, so `gF` there opens the `.bib` at the entry. (A keymap, `keymaps.show_entry_n`; `:Citeref entry`.)
+
+Each claims only citations. Anywhere else, they hand over to whatever the buffer had before: an LSP server (go to definition, completion, hover), the ftplugin's `omnifunc`, or the old `'keywordprg'`. Turn any of them off with `native = { tagfunc = false }`, and so on.
+
+`:checkhealth citeref` reports the backend, the `.bib` files found for each attached buffer, and whether these options are still citeref's.
+
+citeref stays quiet when things work: it reports only warnings and errors, plus the result of an explicit `:Citeref bib`.
 
 ### Preview highlights
 
@@ -304,7 +350,7 @@ LaTeX key lists are always written without spaces (`\cite{a,b}`). When appending
 
 ### Format cycling inside the picker
 
-Once the picker is open, press **`<C-l>`** to cycle through all available formats. The current format is shown in the picker title; a notification confirms each cycle.
+Once the picker is open, press **`<C-l>`** to cycle through all available formats. The current format is shown in the picker title.
 
 #### LaTeX formats
 
@@ -380,7 +426,7 @@ require("citeref").setup({
 
 ## Writing a .bib with the cited entries
 
-`:CiterefWriteBib` (or `require("citeref").write_bib()`) writes `references.bib` next to your documents, with only the entries cited in the documents of that folder, and citeref then keeps it up to date (see [Keeping it in sync](#keeping-it-in-sync)). Use it to ship a self-contained bibliography with a manuscript instead of your whole library.
+`:Citeref bib` (or `require("citeref").write_bib()`) writes `references.bib` next to your documents, with only the entries cited in the documents of that folder, and citeref then keeps it up to date (see [Keeping it in sync](#keeping-it-in-sync)). Use it to ship a self-contained bibliography with a manuscript instead of your whole library.
 
 - **Documents scanned:** every `.tex`, `.rnw`, `.jnw`, `.md`, `.rmd` and `.qmd` in the folder. Open buffers are read with their unsaved changes. A `.tex` is skipped when a `.rnw`/`.rmd`/`.qmd` of the same name exists, since it is knitted output.
 - **Citations found:** any LaTeX command whose name contains `cite` (including custom ones and multicite commands like `\textcites{a}{b}`), pandoc `@key` / `[@a; @b]` / `@{key}`, and MyST `` {cite:p}`key` ``. LaTeX comments, code chunks, fenced code and inline code are ignored.
@@ -414,17 +460,17 @@ Citations produced by code (e.g. an R chunk that prints `\cite{...}`) are not in
 
 ### Keeping it in sync
 
-Run `:CiterefWriteBib` once to create the file (`:CiterefWriteBib cited.bib` for another name; the default is `write_bib.output`). From then on, with `write_bib.sync = true` (the default), opening or saving a document in that folder keeps it up to date. citeref never creates the file on its own.
+Run `:Citeref bib` once to create the file (`:Citeref bib cited.bib` for another name; the default is `write_bib.output`). From then on, with `write_bib.sync = true` (the default), opening or saving a document in that folder keeps it up to date. citeref never creates the file on its own.
 
-**citeref only ever writes files it created.** Every file it writes starts with `% generated by citeref.nvim`, and sync updates every `.bib` in the folder that starts with that line, whatever its name. Any other file is yours (e.g. your library is called `references.bib`) and sync never touches it; `:CiterefWriteBib` refuses to overwrite it too, unless you use `:CiterefWriteBib!`.
+**citeref only ever writes files it created.** Every file it writes starts with `% generated by citeref.nvim`, and sync updates every `.bib` in the folder that starts with that line, whatever its name. Any other file is yours (e.g. your library is called `references.bib`) and sync never touches it; `:Citeref bib` refuses to overwrite it too, unless you use `:Citeref bib!`.
 
-| `.bib` in the folder | on open / save | `:CiterefWriteBib` |
+| `.bib` in the folder | on open / save | `:Citeref bib` |
 | --- | --- | --- |
 | missing or empty | nothing | written |
 | starts with `% generated by citeref.nvim` | updated | updated |
 | any other file | never touched | refused (`!` overwrites) |
 
-Saving is effectively free. Each document's keys are cached and only the changed ones are re-scanned, and when neither the cited keys nor the `.bib` files changed (most saves), nothing else happens (~0.2 ms on a 90-reference manuscript with a 1,500-entry library). When the library itself changes, e.g. Zotero re-exports it after you fix an entry, the next save brings the corrected entry in. Notifications appear only when the file actually changes, or when the set of missing keys changes.
+Saving is effectively free. Each document's keys are cached and only the changed ones are re-scanned, and when neither the cited keys nor the `.bib` files changed (most saves), nothing else happens (~0.2 ms on a 90-reference manuscript with a 1,500-entry library). When the library itself changes, e.g. Zotero re-exports it after you fix an entry, the next save brings the corrected entry in. Updating the file is silent; a warning appears only when the set of cited-but-missing keys changes.
 
 ---
 
@@ -627,7 +673,11 @@ lua/citeref/
   parse.lua             Bib parser, chunk parser (R/Python/Julia), shared display helpers
   util.lua              Cursor context save/restore, text insertion
   latex_formats.lua     LaTeX citation command definitions (single source of truth)
+  myst_formats.lua      MyST citation role definitions
   bibwrite.lua          write_bib(): cited keys, verbatim .bib entries
+  native.lua            'tagfunc', 'omnifunc', K and gK
+  command.lua           :Citeref and its subcommands
+  health.lua            :checkhealth citeref
   backends/
     init.lua            Backend registry and lazy loader
     fzf.lua             fzf-lua picker (citations, crossrefs, replace)
@@ -637,7 +687,7 @@ lua/citeref/
     blink.lua           blink.cmp completion source
     cmp.lua             nvim-cmp completion source
 plugin/
-  citeref.lua           FileType autocommand (startup entry point), :CiterefWriteBib
+  citeref.lua           FileType autocommand (startup entry point), :Citeref, <Plug> mappings
 ```
 
 ---
@@ -646,8 +696,8 @@ plugin/
 
 citeref is designed to have zero startup impact:
 
-- `plugin/citeref.lua` only registers a `FileType` autocmd — no modules load.
-- On buffer attach, only `citeref.config` and `citeref.init` load (tiny pure-Lua, no external dependencies).
+- `plugin/citeref.lua` only registers a `FileType` autocmd, the `:Citeref` command and the `<Plug>` mappings — no modules load.
+- On buffer attach, only citeref's own modules load (`config`, `init`, `native`, `parse`, and `bibwrite` for the `.bib` sync: plain Lua, no external dependencies).
 - The backend module (`citeref.backends.fzf` etc.) loads on your **first keypress** only.
 
 ---
@@ -657,8 +707,10 @@ citeref is designed to have zero startup impact:
 ```lua
 local citeref = require("citeref")
 
+citeref.cite()                 -- insert a citation in the buffer's syntax
 citeref.cite_markdown()        -- insert @key
 citeref.cite_latex()           -- insert \cite{key}
+citeref.cite_myst()            -- insert {cite:p}`key`
 citeref.cite_replace()         -- replace citation key under cursor (picker backends only)
 citeref.crossref_figure()      -- insert figure crossref (format depends on filetype)
 citeref.crossref_table()       -- insert table crossref  (format depends on filetype)

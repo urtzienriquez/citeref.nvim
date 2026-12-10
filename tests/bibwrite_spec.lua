@@ -263,7 +263,7 @@ describe("sync", function()
     vim.cmd("silent write")
   end
 
-  -- create the file the way a user does, with :CiterefWriteBib
+  -- create the file the way a user does, with :Citeref bib
   local function create(output)
     return bibwrite.write_bib({ dir = dir, output = output, silent = true })
   end

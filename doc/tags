@@ -1,10 +1,15 @@
-:CiterefWriteBib	citeref.txt	/*:CiterefWriteBib*
+:Citeref	citeref.txt	/*:Citeref*
+:Citeref-bib	citeref.txt	/*:Citeref-bib*
+:Citeref-entry	citeref.txt	/*:Citeref-entry*
+:Citeref-show	citeref.txt	/*:Citeref-show*
 citeref	citeref.txt	/*citeref*
+citeref-<Plug>	citeref.txt	/*citeref-<Plug>*
 citeref-api	citeref.txt	/*citeref-api*
 citeref-architecture	citeref.txt	/*citeref-architecture*
 citeref-attach()	citeref.txt	/*citeref-attach()*
 citeref-bib-files	citeref.txt	/*citeref-bib-files*
 citeref-citation-formats	citeref.txt	/*citeref-citation-formats*
+citeref-cite()	citeref.txt	/*citeref-cite()*
 citeref-cite_latex()	citeref.txt	/*citeref-cite_latex()*
 citeref-cite_markdown()	citeref.txt	/*citeref-cite_markdown()*
 citeref-cite_myst()	citeref.txt	/*citeref-cite_myst()*
@@ -25,6 +30,7 @@ citeref-installation	citeref.txt	/*citeref-installation*
 citeref-introduction	citeref.txt	/*citeref-introduction*
 citeref-keymaps	citeref.txt	/*citeref-keymaps*
 citeref-latex-format-list	citeref.txt	/*citeref-latex-format-list*
+citeref-native	citeref.txt	/*citeref-native*
 citeref-register_backend()	citeref.txt	/*citeref-register_backend()*
 citeref-requirements	citeref.txt	/*citeref-requirements*
 citeref-set_latex_format()	citeref.txt	/*citeref-set_latex_format()*
