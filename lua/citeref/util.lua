@@ -1,6 +1,58 @@
 --- citeref.nvim – shared utilities
 local M = {}
 
+-- ─────────────────────────────────────────────────────────────
+-- Entry preview rendering (shared by all picker backends)
+-- ─────────────────────────────────────────────────────────────
+
+local PREVIEW_NS = vim.api.nvim_create_namespace("citeref_preview")
+
+M.PREVIEW_HIGHLIGHTS = {
+  CiterefPreviewKey = "Special",
+  CiterefPreviewLabel = "Label",
+  CiterefPreviewTitle = "Title",
+  CiterefPreviewAuthor = "Identifier",
+  CiterefPreviewYear = "Number",
+  CiterefPreviewJournal = "String",
+  CiterefPreviewAbstract = "Normal",
+}
+
+--- Define the preview highlight groups as default links; a user's own definition wins.
+--- Called on every render, so a :colorscheme that clears them does not leave them blank.
+function M.define_preview_highlights()
+  for group, link in pairs(M.PREVIEW_HIGHLIGHTS) do
+    vim.api.nvim_set_hl(0, group, { link = link, default = true })
+  end
+end
+
+--- Write a highlighted CiterefEntry preview into `buf`, and make the windows that show it wrap
+--- long fields under the value column.
+---@param buf integer
+---@param entry CiterefEntry
+function M.render_entry_preview(buf, entry)
+  if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  M.define_preview_highlights()
+  local parse = require("citeref.parse")
+  local lines, marks = parse.entry_preview_lines(entry)
+  local ma = vim.bo[buf].modifiable
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = ma
+  vim.api.nvim_buf_clear_namespace(buf, PREVIEW_NS, 0, -1)
+  for _, m in ipairs(marks) do
+    pcall(vim.api.nvim_buf_set_extmark, buf, PREVIEW_NS, m[1], m[2], { end_col = m[3], hl_group = m[4] })
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    local wo = vim.wo[win]
+    wo.wrap = true
+    wo.linebreak = true
+    wo.breakindent = true
+    wo.breakindentopt = "shift:" .. parse.PREVIEW_LABEL_WIDTH
+  end
+end
+
 function M.save_context()
   local win = vim.api.nvim_get_current_win()
   local buf = vim.api.nvim_get_current_buf()

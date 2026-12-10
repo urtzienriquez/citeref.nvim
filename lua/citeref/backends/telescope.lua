@@ -76,10 +76,7 @@ local function entry_previewer()
   return require("telescope.previewers").new_buffer_previewer({
     title = "Entry",
     define_preview = function(self, entry)
-      vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, vim.split(parse.entry_preview(entry.value), "\n"))
-      if self.state.winid and vim.api.nvim_win_is_valid(self.state.winid) then
-        vim.wo[self.state.winid].wrap = true
-      end
+      util.render_entry_preview(self.state.bufnr, entry.value)
     end,
   })
 end

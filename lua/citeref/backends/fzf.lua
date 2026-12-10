@@ -65,8 +65,8 @@ local function entry_previewer(entries)
       vim.bo[self.preview_bufnr].bufhidden = "wipe"
     end
 
-    vim.api.nvim_buf_set_lines(self.preview_bufnr, 0, -1, false, vim.split(parse.entry_preview(found), "\n"))
     self:set_preview_buf(self.preview_bufnr)
+    util.render_entry_preview(self.preview_bufnr, found)
     self.preview_bufloaded = true
     return true
   end

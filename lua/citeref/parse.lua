@@ -224,21 +224,44 @@ function M.entry_display(entry)
   return table.concat(parts, " │ ")
 end
 
+--- Width of the label column in the entry preview ("Abstract: " → 10).
+M.PREVIEW_LABEL_WIDTH = 10
+
+--- The entry preview as lines, plus the highlights to lay over them.
+--- Each mark is { row (0-based), col_start, col_end (byte, exclusive), hl_group }.
 ---@param entry CiterefEntry
----@return string
-function M.entry_preview(entry)
-  local lines = {}
-  local function add(label, val)
+---@return string[] lines, table[] marks
+function M.entry_preview_lines(entry)
+  local lines, marks = {}, {}
+  if entry.key and entry.key ~= "" then
+    local head = "@" .. entry.key
+    marks[#marks + 1] = { #lines, 0, #head, "CiterefPreviewKey" }
+    lines[#lines + 1] = head
+    lines[#lines + 1] = ""
+  end
+  local function add(label, val, hl)
     if val and val ~= "" then
-      lines[#lines + 1] = label .. val
+      val = val:gsub("%s*\n%s*", " ") -- one buffer line per field
+      local text = label .. string.rep(" ", M.PREVIEW_LABEL_WIDTH - #label)
+      local row = #lines
+      marks[#marks + 1] = { row, 0, #label, "CiterefPreviewLabel" }
+      marks[#marks + 1] = { row, #text, #text + #val, hl }
+      lines[#lines + 1] = text .. val
       lines[#lines + 1] = ""
     end
   end
-  add("Title:    ", entry.title)
-  add("Author:   ", entry.author)
-  add("Year:     ", entry.year)
-  add("Journal:  ", entry.journaltitle)
-  add("Abstract: ", entry.abstract)
+  add("Title:", entry.title, "CiterefPreviewTitle")
+  add("Author:", entry.author, "CiterefPreviewAuthor")
+  add("Year:", entry.year, "CiterefPreviewYear")
+  add("Journal:", entry.journaltitle, "CiterefPreviewJournal")
+  add("Abstract:", entry.abstract, "CiterefPreviewAbstract")
+  return lines, marks
+end
+
+---@param entry CiterefEntry
+---@return string
+function M.entry_preview(entry)
+  local lines = M.entry_preview_lines(entry)
   return table.concat(lines, "\n")
 end
 

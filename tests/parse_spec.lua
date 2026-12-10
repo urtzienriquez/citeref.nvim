@@ -153,6 +153,41 @@ describe("entry_preview", function()
     assert.matches("Title:", preview)
     assert.is_false(preview:find("Author:") ~= nil)
   end)
+
+  it("starts with the key as a header", function()
+    local e = { key = "smith2020", title = "T", author = "", year = "", journaltitle = "", abstract = "" }
+    local lines = parse.entry_preview_lines(e)
+    assert.are.equal("@smith2020", lines[1])
+  end)
+
+  it("marks label and value columns with their highlight groups", function()
+    local e = { key = "k", title = "My Title", author = "", year = "2022", journaltitle = "", abstract = "" }
+    local lines, marks = parse.entry_preview_lines(e)
+    local by_group = {}
+    for _, m in ipairs(marks) do
+      by_group[m[4]] = by_group[m[4]] or {}
+      table.insert(by_group[m[4]], m)
+    end
+    assert.are.same({ 0, 0, 2, "CiterefPreviewKey" }, by_group.CiterefPreviewKey[1])
+    local t = by_group.CiterefPreviewTitle[1]
+    assert.are.equal("My Title", lines[t[1] + 1]:sub(t[2] + 1, t[3]))
+    local y = by_group.CiterefPreviewYear[1]
+    assert.are.equal("2022", lines[y[1] + 1]:sub(y[2] + 1, y[3]))
+    assert.are.equal(2, #by_group.CiterefPreviewLabel)
+    assert.is_nil(by_group.CiterefPreviewAuthor)
+  end)
+
+  it("renders into a buffer with extmark highlights", function()
+    local util = require("citeref.util")
+    local buf = vim.api.nvim_create_buf(false, true)
+    util.render_entry_preview(buf, { key = "k", title = "T", author = "A", year = "", journaltitle = "", abstract = "" })
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    assert.are.equal("@k", lines[1])
+    local ns = vim.api.nvim_get_namespaces().citeref_preview
+    local ext = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+    assert.are.equal(5, #ext) -- key + 2 × (label, value)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
 end)
 
 -- ─────────────────────────────────────────────────────────────

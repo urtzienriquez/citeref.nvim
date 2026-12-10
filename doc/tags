@@ -20,6 +20,7 @@ citeref-crossref_table()	citeref.txt	/*citeref-crossref_table()*
 citeref-crossrefs	citeref.txt	/*citeref-crossrefs*
 citeref-custom-backends	citeref.txt	/*citeref-custom-backends*
 citeref-debug()	citeref.txt	/*citeref-debug()*
+citeref-highlights	citeref.txt	/*citeref-highlights*
 citeref-installation	citeref.txt	/*citeref-installation*
 citeref-introduction	citeref.txt	/*citeref-introduction*
 citeref-keymaps	citeref.txt	/*citeref-keymaps*

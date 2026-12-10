@@ -265,6 +265,24 @@ The inserted crossref syntax depends on the filetype — see [Cross-references](
 
 Normal-mode keymaps with a completion backend show a warning — there is no picker equivalent for normal mode without fzf-lua, telescope, snacks, or mini.pick.
 
+### Preview highlights
+
+The entry preview of the pickers shows the key, then title, author, year, journal and abstract, each in its own highlight group; long fields wrap under the value column. The groups are default links, so your own definitions win:
+
+| Group                    | Default link |
+|--------------------------|--------------|
+| `CiterefPreviewKey`      | `Special`    |
+| `CiterefPreviewLabel`    | `Label`      |
+| `CiterefPreviewTitle`    | `Title`      |
+| `CiterefPreviewAuthor`   | `Identifier` |
+| `CiterefPreviewYear`     | `Number`     |
+| `CiterefPreviewJournal`  | `String`     |
+| `CiterefPreviewAbstract` | `Normal`     |
+
+```lua
+vim.api.nvim_set_hl(0, "CiterefPreviewTitle", { bold = true })
+```
+
 ---
 
 ## Citation format selection

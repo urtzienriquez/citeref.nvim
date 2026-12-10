@@ -30,14 +30,6 @@ local format_latex = LATEX_FORMATS.format
 -- Helpers
 -- ─────────────────────────────────────────────────────────────
 
-local function set_preview_lines(buf, lines, ft)
-  local ma = vim.bo[buf].modifiable
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].filetype = ft or "text"
-  vim.bo[buf].modifiable = ma
-end
-
 local function preset_name()
   return require("citeref.config").get().picker.layout or "vertical"
 end
@@ -90,7 +82,6 @@ local function make_finder(entries, current_key)
         score = idx,
         text = display,
         entry = e,
-        preview = parse.entry_preview(e),
       }
     end
     return items
@@ -199,7 +190,10 @@ function M.pick_citation(format, entries, ctx, cmd)
       if not item then
         return
       end
-      set_preview_lines(ctx_p.buf, vim.split(item.preview or "", "\n"))
+      if item.entry then
+        vim.bo[ctx_p.buf].filetype = "text"
+        util.render_entry_preview(ctx_p.buf, item.entry)
+      end
     end,
     layout = { preset = preset_name() },
     win = { input = { keys = win_input_keys } },
@@ -268,7 +262,10 @@ function M.replace(entries, info)
       if not item then
         return
       end
-      set_preview_lines(ctx_p.buf, vim.split(item.preview or "", "\n"))
+      if item.entry then
+        vim.bo[ctx_p.buf].filetype = "text"
+        util.render_entry_preview(ctx_p.buf, item.entry)
+      end
     end,
     layout = { preset = preset_name() },
     confirm = function(picker, item)

@@ -59,12 +59,6 @@ local function chunk_display_list(chunks)
   return items, lookup
 end
 
----@param entry CiterefEntry
----@return string[]
-local function entry_preview_lines(entry)
-  return vim.split(parse.entry_preview(entry), "\n")
-end
-
 -- ─────────────────────────────────────────────────────────────
 -- Core insertion helper
 -- ─────────────────────────────────────────────────────────────
@@ -204,8 +198,7 @@ function M.pick_citation(format, entries, ctx, cmd)
       preview = function(buf_id, item)
         local e = lookup[item]
         if e then
-          vim.bo[buf_id].modifiable = true
-          vim.api.nvim_buf_set_lines(buf_id, 0, -1, false, entry_preview_lines(e))
+          util.render_entry_preview(buf_id, e)
         end
       end,
       choose = function(item)
@@ -276,8 +269,7 @@ function M.replace(entries, info)
         local stripped = item:gsub(" %(current%)$", "")
         local e = lookup[item] or lookup[stripped]
         if e then
-          vim.bo[buf_id].modifiable = true
-          vim.api.nvim_buf_set_lines(buf_id, 0, -1, false, entry_preview_lines(e))
+          util.render_entry_preview(buf_id, e)
         end
       end,
       choose = function(item)
