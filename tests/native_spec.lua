@@ -181,6 +181,8 @@ describe("native hooks", function()
       assert.are.equal("@article{smith2020,", lines[2])
       assert.truthy(table.concat(lines, "\n"):find("abstract", 1, true))
       assert.are.equal(vim.o.columns, vim.api.nvim_win_get_width(win)) -- across the whole width
+      -- as high as the entry (and the line naming its file), at most 25 lines
+      assert.are.equal(math.min(vim.api.nvim_win_text_height(win, {}).all + 1, 25), vim.api.nvim_win_get_height(win))
 
       -- another entry reuses the window
       vim.api.nvim_set_current_win(doc_win)

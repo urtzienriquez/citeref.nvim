@@ -304,7 +304,12 @@ function M.entry(word)
   for _, name in ipairs({ "signcolumn", "number", "relativenumber", "statuscolumn", "foldcolumn" }) do
     set(win, name, vim.api.nvim_get_option_value(name, { scope = "global" }))
   end
-  vim.api.nvim_win_set_height(win, math.min(vim.api.nvim_win_text_height(win, {}).all + 1, 25))
+  local height = math.min(vim.api.nvim_win_text_height(win, {}).all + 1, 25)
+  if vim.api.nvim_win_resize then -- (Neovim 0.13: nvim_win_set_height is deprecated)
+    vim.api.nvim_win_resize(win, -1, height, {})
+  else
+    vim.api.nvim_win_set_height(win, height)
+  end
   vim.api.nvim_win_set_cursor(win, { math.min(2, #lines), 0 })
 
   vim.keymap.set("n", "gq", "<Cmd>close<CR>", { buffer = buf, silent = true, nowait = true, desc = "citeref: close" })
